@@ -70,3 +70,21 @@ test("押せない「同じ条件でもう一度」に理由の注記を結ぶ",
   assert.ok(I18n.translations[note[1]], "注記に英訳がある");
   assert.match(script, /removeAttribute\("aria-describedby"\)/);
 });
+
+test("画像ファイルを読めないときは再選択可能にして直前のファイル名を保つ", async () => {
+  const section = script.slice(script.indexOf("let imageRequest"), script.indexOf('fileInput.addEventListener("change"'));
+  const calls = [];
+  const state = {
+    FileReader: class { readAsDataURL() { this.onerror(); } },
+    showLoading() {}, hideLoading() { calls.push("done"); },
+    alert(value) { calls.push(value); }, tr: value => value,
+    fileName: { textContent: "ok.png" }, sampleQrSelect: {}
+  };
+  const load = require("node:vm").runInNewContext(section + " loadQRImage;", state);
+  await load({ name: "bad.png", type: "image/png" });
+  assert.equal(state.fileName.textContent, "ok.png");
+  assert.equal(calls.length, 2);
+  assert.match(calls[0], /画像/);
+  assert.equal(calls[1], "done");
+  assert.match(script, /fileInput\.value = ""/);
+});
