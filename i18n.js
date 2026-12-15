@@ -6,13 +6,14 @@
   "use strict";
 
   const translations = {
+    "画像を読み込めませんでした。別の画像を選んでください。": "Could not load the image. Choose another image.",
     "QRCrashTest - QRコード破壊耐性クラッシュテスト": "QRCrashTest - QR Code Resilience Lab",
     "表示言語を英語に切り替える": "Switch the display language to English",
     "QRコードに影・汚れ・欠損を与えて、構造と誤り訂正による読み取り耐性を可視化する教育ツール": "An educational tool for visualizing how QR structure and error correction affect readability under shadows, dirt, and damage",
     "読み込み中...": "Loading...", "機能": "Features", "クラッシュテスト": "Crash Test", "解析": "Analysis", "座学": "Learn",
     "QRコード読み込み": "Load a QR Code", "📁 PNG / JPG などのQRコード画像を読み込みます。": "📁 Load a QR code image such as PNG or JPG.",
     "ファイルを選択": "Choose File", "選択されていません": "No file selected",
-    "この領域にドラッグ＆ドロップ": "Drag and drop it here", "することもできます。": "as another option.", "サンプルQRコード：": "Sample QR code:",
+    "この領域にドラッグ＆ドロップ": "Drag and drop", "することもできます。": " an image here.", "サンプルQRコード：": "Sample QR code:",
     "選択してください": "Select a sample", "サンプル1（URL）": "Sample 1 (URL)", "サンプル2（URL）": "Sample 2 (URL)", "使い方": "How to Use",
     "QRコード画像を読み込みます": "Load a QR code image", "ダメージツールを選んでキャンバスに描画します": "Select a damage tool and draw on the canvas",
     "読み取り結果をリアルタイムで確認します": "Check the decoding result in real time", "攻撃プリセットで典型的なダメージを試せます": "Try typical damage with the attack presets",
@@ -147,13 +148,16 @@
   function setLanguage(nextLanguage, persist) {
     language = nextLanguage === "en" ? "en" : "ja";
     translateDocument(language);
-    if (persist !== false && root && root.localStorage) localStorage.setItem("qrcrashtest-language", language);
+    if (persist !== false && root) {
+      try { root.localStorage.setItem("qrcrashtest-language", language); } catch { /* 保存なしで継続 */ }
+    }
     if (root) root.dispatchEvent(new CustomEvent("languagechange", { detail: { language } }));
   }
 
   function init() {
     if (!root || !root.document) return;
-    const saved = localStorage.getItem("qrcrashtest-language");
+    let saved;
+    try { saved = root.localStorage.getItem("qrcrashtest-language"); } catch { /* 既定値を使う */ }
     setLanguage(saved === "en" ? "en" : "ja", false);
     document.getElementById("languageToggle").addEventListener("click", () => setLanguage(language === "ja" ? "en" : "ja"));
   }

@@ -200,6 +200,7 @@ function tr(text) {
 
 // --- ローディング表示管理 ---
 let loadingStartTime = null;
+let hideTimer;
 const MIN_LOADING_DURATION = 200; // 最小表示時間（ミリ秒）- UX改善のため
 
 /**
@@ -207,6 +208,7 @@ const MIN_LOADING_DURATION = 200; // 最小表示時間（ミリ秒）- UX改善
  * 強制reflowでペイントを確実にし、最小表示時間を記録
  */
 function showLoading() {
+  clearTimeout(hideTimer);
   loadingOverlay.classList.add("visible");
   // 強制的にreflowを発生させてペイントを確実にする
   void loadingOverlay.offsetHeight;
@@ -229,7 +231,7 @@ function hideLoading() {
 
   if (remaining > 0) {
     // 最小表示時間に達していない場合は、残り時間だけ待つ
-    setTimeout(() => {
+    hideTimer = setTimeout(() => {
       loadingOverlay.classList.remove("visible");
       loadingStartTime = null;
     }, remaining);
@@ -535,65 +537,68 @@ function scheduleDecode() {
 // QRコード画像読み込み
 // ============================================================
 
-/**
- * QRコード画像を読み込む共通処理
- * ファイル選択、ドラッグ&ドロップ、サンプルQR選択から呼ばれる
- *
- * @param {File} file - 読み込む画像ファイル
- *
- * 処理フロー:
- * 1. ローディング表示
- * 2. FileReaderで画像をDataURLに変換
- * 3. Imageオブジェクトとして読み込み
- * 4. キャンバスにリサイズ描画
- * 5. jsQRでデコードをスケジュール
- */
-function loadQRImage(file) {
-  if (!file || !file.type.startsWith("image/")) return;
+// 読み込み中は直前に成功した画像とファイル名を保つ。
+let imageRequest = 0;
+let loadedFileName = "";
+let loadedSample = "";
 
-  showLoading();
-
-  // FileReader自体は非同期。先にローディング表示を描画するため、読み込み開始を
-  // 次のイベントループへ送る。
-  setTimeout(() => {
+function readImageFile(file) {
+  return new Promise((resolve, reject) => {
     const reader = new FileReader();
-    reader.onload = (ev) => {
-      const img = new Image();
-      img.onload = () => {
-        originalImage = img;
-        qrImageLoaded = true;
-
-        noImageOverlay.style.display = "none";
-        analysisNoImageOverlay.style.display = "none";
-
-        resizeAndDrawImageToCanvas(img, baseCanvas, baseCtx);
-        clearOverlay();
-        setStatus("ready", "");
-
-        scheduleDecode();
-
-        // 解析ボタンを有効化、領域描画をリセット
-        analyzeButton.disabled = false;
-        analyzeHint.textContent = tr("ボタンを押してQRコードを解析します");
-        analysisPerformed = false;
-
-        // 分析タブが開いている場合はQRコード画像のみ表示
-        const analyzeTab = document.getElementById("tab-analyze");
-        if (analyzeTab && analyzeTab.classList.contains("active")) {
-          drawQRImageOnly();
-        }
-
-        hideLoading();
-      };
-      img.src = ev.target.result;
-    };
+    reader.onload = () => resolve(reader.result);
+    reader.onerror = reader.onabort = reject;
     reader.readAsDataURL(file);
-  }, 0);
+  });
 }
 
-fileInput.addEventListener("change", (e) => {
-  const file = e.target.files && e.target.files[0];
-  fileName.textContent = file ? file.name : tr("選択されていません");
+function decodeImage(source) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = reject;
+    img.src = source;
+  });
+}
+
+async function loadQRImage(file, sample = "") {
+  if (!file && !sample) return;
+  const request = ++imageRequest;
+  showLoading();
+  try {
+    if (file && !file.type.startsWith("image/")) throw new Error("image type");
+    const source = sample ? createSampleDataUrl(sampleQRs[sample]) : await readImageFile(file);
+    if (request !== imageRequest) return;
+    const img = await decodeImage(source);
+    if (request !== imageRequest) return;
+
+    resizeAndDrawImageToCanvas(img, baseCanvas, baseCtx);
+    originalImage = img;
+    qrImageLoaded = true;
+    loadedFileName = file ? file.name : "";
+    loadedSample = sample;
+    fileName.textContent = loadedFileName || tr("選択されていません");
+    sampleQrSelect.value = loadedSample;
+    noImageOverlay.style.display = "none";
+    analysisNoImageOverlay.style.display = "none";
+    clearOverlay();
+    setStatus("ready", "");
+    scheduleDecode();
+    analyzeButton.disabled = false;
+    analyzeHint.textContent = tr("ボタンを押してQRコードを解析します");
+    analysisPerformed = false;
+    if (document.getElementById("tab-analyze")?.classList.contains("active")) drawQRImageOnly();
+  } catch {
+    if (request !== imageRequest) return;
+    sampleQrSelect.value = loadedSample;
+    alert(sample ? tr("サンプルQRコードの読み込みに失敗しました。") : tr("画像を読み込めませんでした。別の画像を選んでください。"));
+  } finally {
+    if (request === imageRequest) hideLoading();
+  }
+}
+
+fileInput.addEventListener("change", () => {
+  const file = fileInput.files[0];
+  fileInput.value = "";
   loadQRImage(file);
 });
 
@@ -1386,45 +1391,7 @@ function createSampleDataUrl(value) {
 
 sampleQrSelect.addEventListener("change", () => {
   const selected = sampleQrSelect.value;
-  if (!selected || !sampleQRs[selected]) return;
-
-  showLoading();
-
-  // 次のイベントループに遅延して、ローディング表示を確実にレンダリング
-  setTimeout(() => {
-    const img = new Image();
-    img.onload = () => {
-      originalImage = img;
-      qrImageLoaded = true;
-
-      noImageOverlay.style.display = "none";
-      analysisNoImageOverlay.style.display = "none";
-
-      resizeAndDrawImageToCanvas(img, baseCanvas, baseCtx);
-      clearOverlay();
-      setStatus("ready", "");
-
-      scheduleDecode();
-
-      // 解析ボタンを有効化、領域描画をリセット
-      analyzeButton.disabled = false;
-      analyzeHint.textContent = tr("ボタンを押してQRコードを解析します");
-      analysisPerformed = false;
-
-      // 分析タブが開いている場合はQRコード画像のみ表示
-      const analyzeTab = document.getElementById("tab-analyze");
-      if (analyzeTab && analyzeTab.classList.contains("active")) {
-        drawQRImageOnly();
-      }
-
-      hideLoading();
-    };
-    img.onerror = () => {
-      alert(tr("サンプルQRコードの読み込みに失敗しました。"));
-      hideLoading();
-    };
-    img.src = createSampleDataUrl(sampleQRs[selected]);
-  }, 0);
+  if (selected && sampleQRs[selected]) loadQRImage(null, selected);
 });
 
 // ===== 攻撃シナリオプリセット =====
@@ -1931,7 +1898,7 @@ window.addEventListener("languagechange", () => {
     ? tr("✓ 解析完了 - 各レイヤーの表示/非表示を切り替えられます")
     : tr(qrImageLoaded ? "ボタンを押してQRコードを解析します" : "左側でQRコードを読み込んでください");
   updateExperimentSummary();
-  fileName.textContent = fileInput.files && fileInput.files[0] ? fileInput.files[0].name : tr("選択されていません");
+  fileName.textContent = loadedFileName || tr("選択されていません");
 });
 
 syncEffectOutputs();
